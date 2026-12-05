@@ -289,14 +289,9 @@ export default function Appointments() {
                   {filteredAppointments.map((appt) => (
                     <tr key={appt.id}>
                       <td>
-                        <div style={{ fontWeight: 700, color: '#0f172a' }}>{appt.time}</div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}> {appt.date}</div>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{appt.patient?.name || appt.name}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                           {appt.patient?.phone || appt.phone || 'Non renseigné'}
-                        </div>
+                       <div style={{ fontWeight: 700, color: '#0f172a' }}>
+  {appt.time?.slice(0, 5)}
+</div>
                       </td>
                       <td>{appt.reason || 'Consultation générale'}</td>
                       <td>

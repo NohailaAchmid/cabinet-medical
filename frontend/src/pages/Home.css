@@ -259,7 +259,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 13px;
-  margin: 0 auto;
+  margin: 30px auto 0;
   padding: 14px 30px;
   border-radius: 40px;
   background: linear-gradient(100deg, #ff806d, #ff735f);
