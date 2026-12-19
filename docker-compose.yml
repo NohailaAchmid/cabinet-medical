@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  # 1. Base de données MySQL
+  db:
+    image: mysql:8.0
+    container_name: cabinet-db
+    restart: always
+    environment:
+      MYSQL_DATABASE: cabinet_medical
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      # Bach y-importi l-fichier SQL dyalk automatiqument:
+      - C:/Users/USER/Downloads/cabinet_medical.sql:/docker-entrypoint-initdb.d/init.sql
+
+  # 2. Backend
+  backend:
+    build: ./backend
+    container_name: cabinet-backend
+    restart: always
+    ports:
+      - "8000:8000" # Baddal had l-port 3la hsab l-backend dyalk (5000, 3000, 8000...)
+    depends_on:
+      - db
+    environment:
+      DB_HOST: db
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_NAME: cabinet_medical
+
+  # 3. Frontend (Vite / React)
+  frontend:
+    build: ./frontend
+    container_name: cabinet-frontend
+    restart: always
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+# 4. Grafana (Dashboard & Statistiques MySQL)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: cabinet-grafana
+    restart: always
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - db
+volumes:
+
+  db_data:
