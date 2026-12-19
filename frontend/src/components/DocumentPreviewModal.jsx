@@ -95,43 +95,38 @@ export default function DocumentPreviewModal({ type, document, onClose }) {
           borderBottom: '2px solid #2563eb'
         }}>
 
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              {cabinet?.logo_url ? (
-                <img
-                  src={cabinet.logo_url}
-                  alt="Logo du cabinet"
-                  style={{
-                    width: 65,
-                    height: 65,
-                    objectFit: 'contain',
-                    borderRadius: 12
-                  }}
-                />
-              ) : (
-                <div className="nav-brand-logo">
-                  <Stethoscope size={28} />
-                </div>
-              )}
+        <div>  
+<div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+  <img
+    src="/images/logo-dr-massilia.png"
+    alt="Logo Dr Massilia Bouhmidi"
+    style={{
+      width: 85,
+      height: 85,
+      objectFit: 'contain',
+      flexShrink: 0
+    }}
+  />
 
-              <div>
-                <h2 style={{
-                  color: '#174f98',
-                  margin: 0,
-                  fontSize: '1.3rem',
-                  fontWeight: 800
-                }}>
-                  {doctor}
-                </h2>
-                <div style={{
-                  color: '#ff806d',
-                  fontWeight: 700,
-                  marginTop: 4
-                }}>
-                  {specialty}
-                </div>
-              </div>
-            </div>
+  <div>
+    <h2 style={{
+      color: '#174f98',
+      margin: 0,
+      fontSize: '1.3rem',
+      fontWeight: 800
+    }}>
+      {doctor}
+    </h2>
+
+    <div style={{
+      color: '#ff806d',
+      fontWeight: 700,
+      marginTop: 4
+    }}>
+      {specialty}
+    </div>
+  </div>
+</div>
 
             <div style={{
               fontSize: '0.75rem',

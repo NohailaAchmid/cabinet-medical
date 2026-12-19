@@ -136,7 +136,7 @@ export default function Certificates() {
         <div>
           
           <h1 style={{ fontSize: '2.99rem', fontWeight: 800, color: '#f78282' , fontFamily:'Caveat, Segoe Script, cursive'  }}>
-            Attestations & Certificats Médicaux
+           Certificats Médicaux
           </h1>
          
         </div>
