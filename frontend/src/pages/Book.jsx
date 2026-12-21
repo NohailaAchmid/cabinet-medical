@@ -1,54 +1,82 @@
-
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import api, { validationMessage } from '../api/client'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
-  Calendar,
+  UserRound,
+  Phone,
+  Mail,
+  Baby,
+  CalendarDays,
   Clock,
+  Heart,
+  ChevronDown,
+  Send,
   CheckCircle2,
   AlertCircle,
-  Stethoscope,
-  ChevronRight,
-  ArrowRight,
-  MapPin,
-  Phone,
-} from '../components/Icons'
+  ArrowLeft,
+  MapPin
+} from 'lucide-react'
+import api, { validationMessage } from '../api/client'
+import './Book.css'
+
+const logoImage = '/images/logo-dr-massilia.png'
+
+const MOTIFS = [
+  'Consultation pédiatrique',
+  'Suivi de croissance',
+  'Vaccination',
+  'Nouveau-né / Néonatologie',
+  'Autre motif'
+]
+
+const todayISO = () =>
+  new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10)
+
+const EMPTY_FORM = () => ({
+  name: '',
+  email: '',
+  phone: '',
+  child: '',
+  birth: '',
+  preferred_date: todayISO(),
+  preferred_time: '',
+  reason: '',
+  notes: ''
+})
 
 export default function Book() {
+  const location = useLocation()
+  const navigate = useNavigate()
+
   const [cabinet, setCabinet] = useState(null)
   const [slots, setSlots] = useState([])
   const [loadingSlots, setLoadingSlots] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [form, setForm] = useState(EMPTY_FORM)
 
-  const todayStr = new Date().toISOString().slice(0, 10)
+  // Confirmation : reçue depuis l'accueil, ou créée ici après l'envoi
+  const [confirmation, setConfirmation] = useState(
+    location.state?.confirmation || null
+  )
 
-  const [form, setForm] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    preferred_date: todayStr,
-    preferred_time: '',
-    reason: 'Consultation générale',
-    notes: '',
-  })
+  function update(key) {
+    return (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))
+  }
 
-  // Charger les informations du cabinet
+  // Informations du cabinet
   useEffect(() => {
     api.get('/public/cabinet')
-      .then((res) => {
-        setCabinet(res.data.cabinet)
-      })
+      .then((res) => setCabinet(res.data.cabinet))
       .catch(() => {})
   }, [])
 
-  // Charger les créneaux disponibles selon la date sélectionnée
+  // Créneaux libres selon la date choisie
   useEffect(() => {
     if (!form.preferred_date) return
 
     let cancelled = false
-
     setLoadingSlots(true)
     setSlots([])
 
@@ -56,41 +84,28 @@ export default function Book() {
       .then((res) => {
         if (cancelled) return
 
-        // Vérifier et récupérer uniquement les créneaux disponibles
-        const availableSlots = Array.isArray(res.data)
+        const available = Array.isArray(res.data)
           ? res.data.filter(
-              (slot) =>
-                slot &&
-                typeof slot.time === 'string' &&
-                slot.available === true
+              (s) => s && typeof s.time === 'string' && s.available === true
             )
           : []
 
-        setSlots(availableSlots)
-
-        // Conserver l'heure sélectionnée si elle est toujours disponible
+        setSlots(available)
         setForm((f) => ({
           ...f,
-          preferred_time: availableSlots.some(
-            (slot) => slot.time === f.preferred_time
-          )
+          preferred_time: available.some((s) => s.time === f.preferred_time)
             ? f.preferred_time
-            : availableSlots[0]?.time || '',
+            : available[0]?.time || ''
         }))
       })
       .catch(() => {
         if (!cancelled) {
           setSlots([])
-          setForm((f) => ({
-            ...f,
-            preferred_time: '',
-          }))
+          setForm((f) => ({ ...f, preferred_time: '' }))
         }
       })
       .finally(() => {
-        if (!cancelled) {
-          setLoadingSlots(false)
-        }
+        if (!cancelled) setLoadingSlots(false)
       })
 
     return () => {
@@ -98,280 +113,148 @@ export default function Book() {
     }
   }, [form.preferred_date])
 
-  // Envoyer la demande de rendez-vous
   async function handleSubmit(e) {
     e.preventDefault()
-
     setError('')
+
+    if (!form.child.trim()) {
+      setError('Merci de saisir le nom de l\'enfant.')
+      return
+    }
+
+    if (form.name.trim().split(/\s+/).length < 2) {
+      setError('Merci de saisir le prénom et le nom du parent.')
+      return
+    }
+
     setSubmitting(true)
 
-    try {
-      await api.post('/public/appointment-requests', form)
+    const notes =
+      `Enfant : ${form.child.trim()}` +
+      (form.birth ? ` — né(e) le ${form.birth}` : '') +
+      (form.notes.trim() ? `\n${form.notes.trim()}` : '')
 
-      setSubmitted(true)
+    try {
+      // Le serveur attend le prénom et le nom séparément
+      const parts = form.name.trim().split(/\s+/)
+
+      await api.post('/public/appointment-requests', {
+        first_name: parts[0],
+        last_name: parts.slice(1).join(' '),
+        email: form.email,
+        phone: form.phone,
+        requested_date: form.preferred_date,
+        requested_time: form.preferred_time,
+        reason: form.reason,
+        notes
+      })
+
+      setConfirmation({
+        name: form.name,
+        phone: form.phone,
+        email: form.email,
+        child: form.child.trim(),
+        reason: form.reason,
+        date: form.preferred_date,
+        time: form.preferred_time
+      })
     } catch (err) {
-      setError(validationMessage(err))
+      const errors = err?.response?.data?.errors
+      setError(
+        errors
+          ? 'Champs refusés par le serveur : ' + Object.keys(errors).join(', ')
+          : validationMessage(err)
+      )
     } finally {
       setSubmitting(false)
     }
   }
 
-  // Réinitialiser le formulaire
   function resetForm() {
-    setSubmitted(false)
-
-    setForm({
-      name: '',
-      email: '',
-      phone: '',
-      preferred_date: todayStr,
-      preferred_time: '',
-      reason: 'Consultation générale',
-      notes: '',
-    })
+    setConfirmation(null)
+    setError('')
+    setForm(EMPTY_FORM())
+    // efface la confirmation gardée dans l'historique
+    navigate('/rendez-vous', { replace: true, state: null })
   }
 
+  const address = cabinet?.address || 'Rue des Forces Armées Royales, Rue 12, immeuble 1, 1er étage'
+  const city = cabinet?.city || 'Nador'
+
   return (
-    <div className="public-shell">
+    <div className="bk-page">
 
-      {/* Top Navigation */}
-      <nav className="public-nav">
+      {/* HEADER */}
+     
 
-        <Link to="/" className="nav-brand">
+      <main className="bk-main">
 
-          <div className="nav-brand-logo">
-            <Stethoscope size={24} />
-          </div>
+        <Heart className="bk-heart bk-heart-blue" size={40} strokeWidth={1.7} />
+        <Heart className="bk-heart bk-heart-coral" size={44} strokeWidth={1.7} />
 
-          <div>
-            <div style={{ lineHeight: 1.1 }}>
-              {cabinet?.name || 'Cabinet Médical Atlas'}
+        {confirmation ? (
+
+          /* ================= CONFIRMATION ================= */
+          <section className="bk-card bk-done">
+
+            <div className="bk-done-icon">
+              <CheckCircle2 size={44} strokeWidth={1.8} />
             </div>
 
-            <div
-              style={{
-                fontSize: '0.75rem',
-                color: 'var(--text-muted)',
-              }}
-            >
-              Prise de rendez-vous
-            </div>
-          </div>
+            <span className="bk-chip">Demande enregistrée avec succès</span>
 
-        </Link>
+            <h1>Merci, {confirmation.name} !</h1>
 
-        <div className="nav-links">
-
-          <Link to="/">
-            Retour à l'accueil
-          </Link>
-
-          <Link to="/connexion" className="btn btn-outline btn-sm">
-            Espace Médecin
-          </Link>
-
-        </div>
-      </nav>
-
-      <div
-        style={{
-          maxWidth: 860,
-          margin: '40px auto 80px',
-          padding: '0 20px',
-          width: '100%',
-        }}
-      >
-
-        {submitted ? (
-
-          /* Confirmation de réservation */
-          <div
-            className="card"
-            style={{
-              padding: 48,
-              textAlign: 'center',
-              animation: 'fadeIn 0.3s ease',
-            }}
-          >
-
-            <div
-              style={{
-                width: 72,
-                height: 72,
-                borderRadius: '50%',
-                background: '#dcfce7',
-                color: '#15803d',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 24px',
-              }}
-            >
-              <CheckCircle2 size={40} />
-            </div>
-
-            <span
-              className="badge badge-success"
-              style={{
-                marginBottom: 12,
-                fontSize: '0.85rem',
-              }}
-            >
-              Demande enregistrée avec succès
-            </span>
-
-            <h2
-              style={{
-                fontSize: '2rem',
-                fontWeight: 800,
-                color: '#0f172a',
-                marginBottom: 12,
-              }}
-            >
-              Merci, {form.name} !
-            </h2>
-
-            <p
-              style={{
-                color: 'var(--text-muted)',
-                fontSize: '1rem',
-                maxWidth: 540,
-                margin: '0 auto 28px',
-                lineHeight: 1.6,
-              }}
-            >
+            <p className="bk-done-text">
               Votre demande de rendez-vous pour le{' '}
-              <strong>{form.preferred_date}</strong> à{' '}
-              <strong>
-                {form.preferred_time || 'l’heure convenue'}
-              </strong>{' '}
-              a été transmise au cabinet. Le secrétariat médical vous
-              confirmera le créneau par SMS ou e-mail.
+              <strong>{confirmation.date}</strong> à{' '}
+              <strong>{confirmation.time || 'l\'heure convenue'}</strong> a été
+              transmise au cabinet. Le cabinet vous confirmera l'horaire par
+              téléphone ou par e-mail.
             </p>
 
-            <div
-              style={{
-                background: 'var(--bg-main)',
-                borderRadius: 14,
-                padding: 20,
-                maxWidth: 480,
-                margin: '0 auto 32px',
-                textAlign: 'left',
-                border: '1px solid var(--border)',
-              }}
-            >
+            <div className="bk-summary">
+              <h2>Rappel de votre demande</h2>
 
-              <div
-                style={{
-                  fontWeight: 700,
-                  marginBottom: 8,
-                  color: '#0f172a',
-                }}
-              >
-                Rappel du rendez-vous :
+              <div><UserRound size={17} /><span><b>Parent :</b> {confirmation.name}</span></div>
+              {confirmation.child && (
+                <div><Baby size={17} /><span><b>Enfant :</b> {confirmation.child}</span></div>
+              )}
+              <div>
+                <Phone size={17} />
+                <span>
+                  <b>Contact :</b> {confirmation.phone}
+                  {confirmation.email ? ` (${confirmation.email})` : ''}
+                </span>
               </div>
-
-              <div
-                style={{
-                  fontSize: '0.88rem',
-                  color: 'var(--text-muted)',
-                  lineHeight: 1.8,
-                }}
-              >
-                • <strong>Patient :</strong> {form.name}<br />
-
-                • <strong>Contact :</strong> {form.phone} ({form.email})<br />
-
-                • <strong>Motif :</strong> {form.reason}<br />
-
-                • <strong>Lieu :</strong>{' '}
-                {cabinet?.address || '12 Boulevard Zerktouni'},{' '}
-                {cabinet?.city || 'Casablanca'}
-              </div>
-
+              <div><Heart size={17} /><span><b>Motif :</b> {confirmation.reason}</span></div>
+              <div><MapPin size={17} /><span><b>Lieu :</b> {address}, {city}</span></div>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                gap: 14,
-                justifyContent: 'center',
-              }}
-            >
-
-              <Link to="/" className="btn btn-primary">
+            <div className="bk-done-actions">
+              <Link to="/" className="bk-btn bk-btn-coral">
                 Retour à l'accueil
               </Link>
-
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={resetForm}
-              >
+              <button type="button" className="bk-btn bk-btn-outline" onClick={resetForm}>
                 Prendre un autre rendez-vous
               </button>
-
             </div>
-
-          </div>
+          </section>
 
         ) : (
 
-          /* Formulaire de réservation */
-          <div
-            className="card"
-            style={{
-              padding: '36px 40px',
-            }}
-          >
+          /* ================= FORMULAIRE ================= */
+          <section className="bk-card">
 
-            <div style={{ marginBottom: 28 }}>
+            <span className="bk-chip">Réservation en ligne</span>
+            <h1>Prendre rendez-vous</h1>
+            <p className="bk-lead">
+              Remplissez le formulaire : le cabinet vous confirme l'horaire
+              rapidement.
+            </p>
 
-              <span
-                className="badge badge-info"
-                style={{ marginBottom: 10 }}
-              >
-                Réservation patient
-              </span>
-
-              <h1
-                style={{
-                  fontSize: '2rem',
-                  fontWeight: 800,
-                  color: '#0f172a',
-                }}
-              >
-                Prendre rendez-vous avec le médecin
-              </h1>
-
-              <p
-                style={{
-                  color: 'var(--text-muted)',
-                  marginTop: 6,
-                  fontSize: '0.95rem',
-                }}
-              >
-                Remplissez vos coordonnées et sélectionnez la date souhaitée.
-                Notre cabinet traite les demandes sous 24h.
-              </p>
-
-            </div>
-
-            {/* Message d'erreur */}
             {error && (
-              <div
-                style={{
-                  padding: '12px 16px',
-                  background: '#fee2e2',
-                  color: '#b91c1c',
-                  borderRadius: 10,
-                  marginBottom: 24,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  fontSize: '0.9rem',
-                }}
-              >
+              <div className="bk-error" role="alert">
                 <AlertCircle size={18} />
                 <span>{error}</span>
               </div>
@@ -379,301 +262,172 @@ export default function Book() {
 
             <form onSubmit={handleSubmit}>
 
-              {/* Nom et téléphone */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                  gap: 20,
-                }}
-              >
+              <div className="bk-grid">
 
-                <div className="form-group">
-
-                  <label className="form-label">
-                    Nom et Prénom *
-                  </label>
-
+                <label className="bk-field">
+                  <UserRound />
                   <input
                     type="text"
                     required
-                    placeholder="Ex: Sara Benali"
-                    className="form-control"
+                    placeholder="Nom et prénom du parent *"
                     value={form.name}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        name: e.target.value,
-                      })
-                    }
+                    onChange={update('name')}
+                    autoComplete="name"
                   />
+                </label>
 
-                </div>
-
-                <div className="form-group">
-
-                  <label className="form-label">
-                    Numéro de Téléphone *
-                  </label>
-
+                <label className="bk-field">
+                  <Phone />
                   <input
                     type="tel"
                     required
-                    placeholder="Ex: 06 12 34 56 78"
-                    className="form-control"
+                    placeholder="Téléphone *"
                     value={form.phone}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        phone: e.target.value,
-                      })
-                    }
+                    onChange={update('phone')}
+                    autoComplete="tel"
                   />
+                </label>
 
-                </div>
-
-              </div>
-
-              {/* Email et motif */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                  gap: 20,
-                }}
-              >
-
-                <div className="form-group">
-
-                  <label className="form-label">
-                    Adresse E-mail
-                  </label>
-
+                <label className="bk-field">
+                  <Mail />
                   <input
                     type="email"
-                    placeholder="Ex: sara.benali@email.ma"
-                    className="form-control"
+                    placeholder="Adresse e-mail (facultatif)"
                     value={form.email}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        email: e.target.value,
-                      })
-                    }
+                    onChange={update('email')}
+                    autoComplete="email"
                   />
+                </label>
 
-                </div>
+                <label className="bk-field">
+                  <Baby />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nom de l'enfant *"
+                    value={form.child}
+                    onChange={update('child')}
+                  />
+                </label>
 
-                <div className="form-group">
+                <label className="bk-field">
+                  <CalendarDays />
+                  <span className="bk-field-label">Date de naissance</span>
+                  <input
+                    type="date"
+                    value={form.birth}
+                    onChange={update('birth')}
+                    max={todayISO()}
+                    aria-label="Date de naissance de l'enfant"
+                  />
+                </label>
 
-                  <label className="form-label">
-                    Motif de consultation *
-                  </label>
-
+                <label className="bk-field">
+                  <Heart />
                   <select
-                    className="form-control form-select"
+                    required
                     value={form.reason}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        reason: e.target.value,
-                      })
-                    }
+                    onChange={update('reason')}
+                    className={form.reason ? '' : 'is-empty'}
+                    aria-label="Motif de la consultation"
                   >
-
-                    <option value="Consultation générale">
-                      Consultation de médecine générale
-                    </option>
-
-                    <option value="Renouvellement d’ordonnance">
-                      Renouvellement d’ordonnance
-                    </option>
-
-                    <option value="Certificat médical / Aptitude">
-                      Certificat médical / Aptitude sportive
-                    </option>
-
-                    <option value="Suivi maladie chronique">
-                      Suivi maladie chronique (HTA, Diabète)
-                    </option>
-
-                    <option value="Bilan de santé préventif">
-                      Bilan de santé préventif
-                    </option>
-
-                    <option value="Autre motif">
-                      Autre motif de santé
-                    </option>
-
+                    <option value="">Motif de la consultation *</option>
+                    {MOTIFS.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
                   </select>
+                  <ChevronDown className="bk-chevron" />
+                </label>
 
-                </div>
-
-              </div>
-
-              {/* Date et créneaux horaires */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                  gap: 20,
-                }}
-              >
-
-                <div className="form-group">
-
-                  <label className="form-label">
-                    Date souhaitée *
-                  </label>
-
+                <label className="bk-field">
+                  <CalendarDays />
+                  <span className="bk-field-label">Date souhaitée *</span>
                   <input
                     type="date"
                     required
-                    min={todayStr}
-                    className="form-control"
+                    min={todayISO()}
                     value={form.preferred_date}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        preferred_date: e.target.value,
-                      })
-                    }
+                    onChange={update('preferred_date')}
+                    aria-label="Date souhaitée"
                   />
-
-                </div>
-
-                <div className="form-group">
-
-                  <label className="form-label">
-
-                    Créneau horaire disponible *
-
-                    {loadingSlots && (
-                      <span
-                        style={{
-                          fontSize: '0.8rem',
-                          color: 'var(--primary)',
-                        }}
-                      >
-                        {' '}(chargement...)
-                      </span>
-                    )}
-
-                  </label>
-
-                  {slots.length > 0 ? (
-
-                    <select
-                      className="form-control form-select"
-                      required
-                      value={form.preferred_time}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          preferred_time: e.target.value,
-                        })
-                      }
-                      disabled={loadingSlots}
-                    >
-
-                      {slots.map((slot) => (
-
-                        <option
-                          key={slot.time}
-                          value={slot.time}
-                        >
-                          {slot.time}
-                        </option>
-
-                      ))}
-
-                    </select>
-
-                  ) : (
-
-                    <div
-                      style={{
-                        padding: '10px 14px',
-                        background: '#f8fafc',
-                        border: '1px solid var(--border)',
-                        borderRadius: 8,
-                        fontSize: '0.88rem',
-                        color: 'var(--text-muted)',
-                      }}
-                    >
-                      {loadingSlots
-                        ? 'Vérification des disponibilités…'
-                        : 'Aucun créneau libre pour ce jour. Choisissez une autre date.'}
-                    </div>
-
-                  )}
-
-                </div>
-
-              </div>
-
-              {/* Notes et symptômes */}
-              <div className="form-group">
-
-                <label className="form-label">
-                  Précisions ou symptômes (facultatif)
                 </label>
 
-                <textarea
-                  rows={3}
-                  placeholder="Décrivez brièvement la raison de votre visite si nécessaire..."
-                  className="form-control"
-                  value={form.notes}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      notes: e.target.value,
-                    })
-                  }
-                />
+                <label className="bk-field">
+                  <Clock />
+                  <select
+                    required
+                    value={form.preferred_time}
+                    onChange={update('preferred_time')}
+                    disabled={loadingSlots || slots.length === 0}
+                    className={form.preferred_time ? '' : 'is-empty'}
+                    aria-label="Créneau horaire disponible"
+                  >
+                    {loadingSlots ? (
+                      <option value="">Chargement des créneaux…</option>
+                    ) : slots.length === 0 ? (
+                      <option value="">Aucun créneau libre ce jour</option>
+                    ) : (
+                      slots.map((s) => (
+                        <option key={s.time} value={s.time}>{s.time}</option>
+                      ))
+                    )}
+                  </select>
+                  <ChevronDown className="bk-chevron" />
+                </label>
 
               </div>
 
-              {/* Boutons */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginTop: 28,
-                  paddingTop: 20,
-                  borderTop: '1px solid var(--border)',
-                }}
-              >
+              <label className="bk-field bk-field-area">
+                <textarea
+                  rows={3}
+                  placeholder="Précisions ou symptômes (facultatif)"
+                  value={form.notes}
+                  onChange={update('notes')}
+                />
+              </label>
 
-                <Link to="/" className="btn btn-ghost">
+              <div className="bk-actions">
+                <Link to="/" className="bk-btn bk-btn-ghost">
                   Annuler
                 </Link>
 
                 <button
                   type="submit"
+                  className="bk-btn bk-btn-coral"
                   disabled={
                     submitting ||
                     loadingSlots ||
                     slots.length === 0 ||
                     !form.preferred_time
                   }
-                  className="btn btn-primary btn-lg"
                 >
-                  {submitting
-                    ? 'Transmission en cours…'
-                    : 'Envoyer la demande de rendez-vous'}
+                  <Send size={20} />
+                  {submitting ? 'Envoi en cours…' : 'Envoyer ma demande'}
                 </button>
-
               </div>
 
             </form>
-
-          </div>
+          </section>
 
         )}
+      </main>
 
-      </div>
+      <svg
+        className="bk-wave"
+        viewBox="0 0 1440 120"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M0 62 C 220 18, 430 104, 700 58 C 960 14, 1200 96, 1440 44 L1440 120 L0 120 Z"
+          fill="#dcebff"
+          opacity=".7"
+        />
+        <path
+          d="M0 84 C 260 40, 470 112, 740 76 C 1000 40, 1220 108, 1440 70 L1440 120 L0 120 Z"
+          fill="#eaf3ff"
+        />
+      </svg>
 
     </div>
   )

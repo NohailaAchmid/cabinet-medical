@@ -52,13 +52,19 @@ class AppointmentController extends Controller
         return response()->json($appointment->load('patient'));
     }
 
-    public function destroy(Appointment $appointment)
-    {
-        $appointment->update(['status' => 'cancelled']);
+   public function destroy(Appointment $appointment)
+{
+    $id = $appointment->id;
+    $deleted = $appointment->delete();
 
-        return response()->json($appointment);
-    }
-
+    return response()->json([
+        'message' => 'Rendez-vous supprimé',
+        'id' => $id,
+        'deleted' => $deleted,
+        'still_exists' => Appointment::whereKey($id)->exists(),
+        'database' => \DB::connection()->getDatabaseName(),
+    ]);
+}
     private function validated(Request $request, bool $creating): array
     {
         return $request->validate([

@@ -8,12 +8,71 @@ import {
   Plus,
   Check,
   X,
-  Search,
-  Filter,
-  User,
   Trash2,
-  AlertCircle,
 } from '../components/Icons'
+
+/* « 2026-11-04T00:00:00.000000Z » devient « 04/11/2026 » */
+function formatDate(value) {
+  if (!value) return ''
+  const [y, m, d] = String(value).slice(0, 10).split('-')
+  return y && m && d ? `${d}/${m}/${y}` : String(value)
+}
+
+/* Nom du patient : le serveur envoie « display_name » (patient ou invité) */
+function patientName(appt) {
+  if (appt.display_name) return appt.display_name
+  if (appt.patient) {
+    return `${appt.patient.last_name?.toUpperCase() || ''} ${appt.patient.first_name || ''}`.trim()
+  }
+  return appt.guest_name || appt.patient_name || appt.name || 'Patient non renseigné'
+}
+
+function patientContact(appt) {
+  return (
+    appt.patient?.phone ||
+    appt.guest_phone ||
+    appt.patient_phone ||
+    appt.phone ||
+    appt.patient?.email ||
+    appt.guest_email ||
+    appt.email ||
+    ''
+  )
+}
+
+/* Nom du parent pour une demande en ligne */
+function requestName(req) {
+  return req.name || `${req.first_name || ''} ${req.last_name || ''}`.trim() || 'Parent'
+}
+
+const STATUS_LABELS = {
+  confirmed: 'Confirmé',
+  pending: 'En attente',
+  scheduled: 'Planifié',
+  completed: 'Terminé',
+  cancelled: 'Annulé',
+}
+
+function StatusBadge({ status }) {
+  const classes = {
+    confirmed: 'badge-success',
+    pending: 'badge-warning',
+    scheduled: 'badge-info',
+    completed: 'badge-info',
+    cancelled: 'badge-danger',
+  }
+
+  return (
+    <span className={`badge ${classes[status] || 'badge-secondary'}`}>
+      {STATUS_LABELS[status] || status || 'Non défini'}
+    </span>
+  )
+}
+
+const localToday = () =>
+  new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10)
 
 export default function Appointments() {
   const { addToast } = useToast()
@@ -23,20 +82,24 @@ export default function Appointments() {
   const [activeTab, setActiveTab] = useState('agenda')
   const [loading, setLoading] = useState(true)
 
+  // Suppression (fenêtre de confirmation)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+
   // Filters
-  const [dateFilter, setDateFilter] = useState('all') // 'today', 'tomorrow', 'all'
+  const [dateFilter, setDateFilter] = useState('all') // 'today', 'all'
   const [statusFilter, setStatusFilter] = useState('all')
 
   // Create appointment modal
   const [openModal, setOpenModal] = useState(false)
-  const todayStr = new Date().toISOString().slice(0, 10)
+  const todayStr = localToday()
   const [form, setForm] = useState({
     patient_id: '',
     patient_name: '',
     patient_phone: '',
     date: todayStr,
     time: '09:30',
-    reason: 'Consultation de suivi',
+    reason: 'Consultation pédiatrique',
     status: 'confirmed',
     notes: '',
   })
@@ -86,21 +149,49 @@ export default function Appointments() {
   async function handleUpdateStatus(apptId, newStatus) {
     try {
       await api.put(`/appointments/${apptId}`, { status: newStatus })
-      addToast(`Statut mis à jour : ${newStatus}`, 'success')
+      addToast(`Statut mis à jour : ${STATUS_LABELS[newStatus] || newStatus}`, 'success')
       loadData()
     } catch {
       addToast('Erreur lors de la mise à jour du statut', 'error')
     }
   }
 
-  async function handleDeleteAppointment(apptId) {
-    if (!window.confirm('Voulez-vous supprimer ce rendez-vous ?')) return
+  async function confirmDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
     try {
-      await api.delete(`/appointments/${apptId}`)
-      addToast('Rendez-vous supprimé.', 'info')
+      const res = await api.delete(`/appointments/${deleteTarget.id}`)
+
+      // Diagnostic : le serveur dit « supprimé » mais la ligne existe encore
+      if (res.data?.still_exists) {
+        addToast(
+          `Le serveur répond OK mais le rendez-vous existe encore (base utilisée : ${res.data.database}).`,
+          'error'
+        )
+        setDeleteTarget(null)
+        loadData()
+        return
+      }
+
+      addToast(
+        res.data?.database
+          ? `Rendez-vous supprimé (base : ${res.data.database}).`
+          : 'Rendez-vous supprimé.',
+        'success'
+      )
+      setDeleteTarget(null)
       loadData()
-    } catch {
-      addToast('Erreur lors de la suppression.', 'error')
+    } catch (err) {
+      const status = err?.response?.status
+      const message = err?.response?.data?.message
+      addToast(
+        'Suppression impossible' +
+          (status ? ` (erreur ${status})` : '') +
+          (message ? ` : ${message}` : ''),
+        'error'
+      )
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -140,7 +231,7 @@ export default function Appointments() {
   const filteredAppointments = appointments.filter((a) => {
     if (statusFilter !== 'all' && a.status !== statusFilter) return false
     if (dateFilter === 'today') {
-      return a.date === todayStr
+      return String(a.date).slice(0, 10) === todayStr
     }
     return true
   })
@@ -151,11 +242,9 @@ export default function Appointments() {
     <div>
       <div className="card-header" style={{ marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
         <div>
-         
-          <h1 style={{ fontSize: '2.99rem', fontWeight: 800, color: '#f78282' , fontFamily:'Caveat, Segoe Script, cursive'}}>
+          <h1 style={{ fontSize: '2.99rem', fontWeight: 800, color: '#f78282', fontFamily: 'Caveat, Segoe Script, cursive' }}>
             Rendez-vous & Agenda
           </h1>
-         
         </div>
 
         <button
@@ -169,7 +258,7 @@ export default function Appointments() {
               patient_phone: '',
               date: todayStr,
               time: '10:00',
-              reason: 'Consultation de routine',
+              reason: 'Consultation pédiatrique',
               status: 'confirmed',
               notes: '',
             })
@@ -250,7 +339,7 @@ export default function Appointments() {
                   className={`btn btn-sm ${dateFilter === 'today' ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => setDateFilter('today')}
                 >
-                  Aujourd'hui ({todayStr})
+                  Aujourd'hui ({formatDate(todayStr)})
                 </button>
               </div>
 
@@ -265,6 +354,7 @@ export default function Appointments() {
                   <option value="all">Tous</option>
                   <option value="confirmed">Confirmés</option>
                   <option value="pending">En attente</option>
+                  <option value="scheduled">Planifiés</option>
                   <option value="completed">Terminés</option>
                   <option value="cancelled">Annulés</option>
                 </select>
@@ -289,22 +379,27 @@ export default function Appointments() {
                   {filteredAppointments.map((appt) => (
                     <tr key={appt.id}>
                       <td>
-                        <div style={{ fontWeight: 700, color: '#0f172a' }}>{appt.time}</div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}> {appt.date}</div>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{appt.patient?.name || appt.name}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                           {appt.patient?.phone || appt.phone || 'Non renseigné'}
+                        <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                          {appt.time?.slice(0, 5)}
+                        </div>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          {formatDate(appt.date)}
                         </div>
                       </td>
-                      <td>{appt.reason || 'Consultation générale'}</td>
+
                       <td>
-                        {appt.status === 'confirmed' && <span className="badge badge-success">Confirmé</span>}
-                        {appt.status === 'pending' && <span className="badge badge-warning">En attente</span>}
-                        {appt.status === 'completed' && <span className="badge badge-info">Terminé</span>}
-                        {appt.status === 'cancelled' && <span className="badge badge-danger">Annulé</span>}
+                        <div style={{ fontWeight: 700 }}>{patientName(appt)}</div>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          {patientContact(appt)}
+                        </div>
                       </td>
+
+                      <td>{appt.reason || 'Consultation pédiatrique'}</td>
+
+                      <td>
+                        <StatusBadge status={appt.status} />
+                      </td>
+
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: 8 }}>
                           {appt.status !== 'completed' && (
@@ -332,7 +427,7 @@ export default function Appointments() {
                             type="button"
                             className="btn btn-ghost btn-sm"
                             title="Supprimer"
-                            onClick={() => handleDeleteAppointment(appt.id)}
+                            onClick={() => setDeleteTarget(appt)}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -364,7 +459,7 @@ export default function Appointments() {
               className="card"
               style={{
                 borderLeft: req.status === 'pending' ? '4px solid var(--warning)' : '4px solid var(--border)',
-                background: req.status === 'pending' ? '#fffdf7' : '#ffffff',
+                background: req.status === 'pending' ? '#fffaf8' : '#ffffff',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
@@ -374,24 +469,30 @@ export default function Appointments() {
                       {req.status === 'pending' ? 'En attente de confirmation' : req.status === 'confirmed' ? 'Confirmé' : 'Refusé'}
                     </span>
                     <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#0f172a' }}>
-                      {req.name}
+                      {requestName(req)}
                     </h3>
                   </div>
 
                   <div style={{ display: 'flex', gap: 18, color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: 8, flexWrap: 'wrap' }}>
-                    <span> Créneau souhaité : <strong>{req.preferred_date}</strong> à <strong>{req.preferred_time || 'Libre'}</strong></span>
-                    <span> {req.phone}</span>
+                    <span>
+                      Créneau souhaité :{' '}
+                      <strong>{formatDate(req.preferred_date || req.requested_date)}</strong> à{' '}
+                      <strong>
+                        {(req.preferred_time || req.requested_time || 'Libre').toString().slice(0, 5)}
+                      </strong>
+                    </span>
+                    {req.phone && <span>{req.phone}</span>}
                     {req.email && <span>✉ {req.email}</span>}
                   </div>
 
                   <div style={{ marginTop: 12, fontSize: '0.92rem' }}>
                     <strong>Motif : </strong>
-                    <span>{req.reason || 'Consultation médicale'}</span>
+                    <span>{req.reason || 'Consultation pédiatrique'}</span>
                   </div>
 
                   {req.notes && (
-                    <div style={{ marginTop: 6, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                      <strong>Remarque patient : </strong> {req.notes}
+                    <div style={{ marginTop: 6, fontSize: '0.85rem', color: 'var(--text-muted)', whiteSpace: 'pre-line' }}>
+                      <strong>Remarque du parent : </strong> {req.notes}
                     </div>
                   )}
                 </div>
@@ -456,9 +557,9 @@ export default function Appointments() {
             <div
               style={{
                 padding: '10px 14px',
-                background: '#fee2e2',
-                color: '#b91c1c',
-                borderRadius: 8,
+                background: '#fdecea',
+                color: '#b3261e',
+                borderRadius: 12,
                 marginBottom: 16,
                 fontSize: '0.88rem',
               }}
@@ -468,13 +569,13 @@ export default function Appointments() {
           )}
 
           <form id="appointmentForm" onSubmit={handleSaveAppointment}>
-            <Field label="Sélectionner un patient existant (optionnel)">
+            <Field label="Sélectionner un enfant déjà enregistré (optionnel)">
               <select
                 className="form-control form-select"
                 value={form.patient_id}
                 onChange={(e) => handlePatientSelect(e.target.value)}
               >
-                <option value=""> Nouveau patient / Non enregistré </option>
+                <option value="">Nouveau patient / Non enregistré</option>
                 {patients.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.last_name?.toUpperCase()} {p.first_name} ({p.phone || 'Sans tel'})
@@ -489,13 +590,13 @@ export default function Appointments() {
                   type="text"
                   required
                   className="form-control"
-                  placeholder="Ex: Sara Benali"
+                  placeholder="Ex: Lina Benali"
                   value={form.patient_name}
                   onChange={(e) => setForm({ ...form, patient_name: e.target.value })}
                 />
               </Field>
 
-              <Field label="Numéro de téléphone de parent">
+              <Field label="Numéro de téléphone du parent">
                 <input
                   type="tel"
                   className="form-control"
@@ -533,7 +634,7 @@ export default function Appointments() {
                 type="text"
                 required
                 className="form-control"
-                placeholder="Ex: Consultation de suivi, Renouvellement, Tension..."
+                placeholder="Ex: Consultation pédiatrique, Vaccination, Suivi de croissance..."
                 value={form.reason}
                 onChange={(e) => setForm({ ...form, reason: e.target.value })}
               />
@@ -549,6 +650,41 @@ export default function Appointments() {
               />
             </Field>
           </form>
+        </Modal>
+      )}
+      {/* Modal: confirmation de suppression */}
+      {deleteTarget && (
+        <Modal
+          title="Supprimer le rendez-vous"
+          onClose={() => setDeleteTarget(null)}
+          maxWidth="460px"
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setDeleteTarget(null)}
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={deleting}
+                onClick={confirmDelete}
+              >
+                {deleting ? 'Suppression…' : 'Oui, supprimer'}
+              </button>
+            </>
+          }
+        >
+          <p style={{ lineHeight: 1.7, color: 'var(--text-muted)' }}>
+            Voulez-vous vraiment supprimer le rendez-vous de{' '}
+            <strong style={{ color: 'var(--text-main)' }}>{patientName(deleteTarget)}</strong>{' '}
+            du <strong>{formatDate(deleteTarget.date)}</strong> à{' '}
+            <strong>{deleteTarget.time?.slice(0, 5)}</strong> ? Cette action est
+            définitive.
+          </p>
         </Modal>
       )}
     </div>

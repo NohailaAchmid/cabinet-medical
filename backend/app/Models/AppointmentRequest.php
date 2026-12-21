@@ -23,7 +23,7 @@ class AppointmentRequest extends Model
     protected function casts(): array
     {
         return [
-            'requested_date' => 'date',
+            'requested_date' => 'date:Y-m-d',
         ];
     }
 

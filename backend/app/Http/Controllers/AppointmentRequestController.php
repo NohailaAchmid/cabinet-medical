@@ -3,10 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Appointment;
+use App\Mail\AppointmentConfirmed;
 use App\Models\AppointmentRequest;
+use App\Models\CabinetSetting;
 use App\Models\Patient;
 use App\Services\SlotService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 class AppointmentRequestController extends Controller
@@ -91,7 +95,15 @@ class AppointmentRequestController extends Controller
             'doctor_note' => $request->input('doctor_note'),
         ]);
 
-        return response()->json($appointmentRequest->fresh('appointment'));
+        $appointmentRequest = $appointmentRequest->fresh('appointment');
+
+        // Prévenir le parent par email. Si l'envoi échoue, le rendez-vous reste
+        // confirmé : on remonte juste l'information au médecin (email_sent = false).
+        $emailSent = $this->sendConfirmationEmail($appointmentRequest);
+
+        return response()->json(array_merge($appointmentRequest->toArray(), [
+            'email_sent' => $emailSent,
+        ]));
     }
 
     public function refuse(Request $request, AppointmentRequest $appointmentRequest)
@@ -102,5 +114,23 @@ class AppointmentRequestController extends Controller
         ]);
 
         return response()->json($appointmentRequest);
+    }
+
+    private function sendConfirmationEmail(AppointmentRequest $appointmentRequest): bool
+    {
+        try {
+            Mail::to($appointmentRequest->email)->send(
+                new AppointmentConfirmed($appointmentRequest, CabinetSetting::query()->first())
+            );
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::error('Échec envoi email de confirmation de rendez-vous', [
+                'appointment_request_id' => $appointmentRequest->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
     }
 }

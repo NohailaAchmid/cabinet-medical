@@ -4,15 +4,10 @@ import api, { validationMessage } from '../api/client'
 import { useToast } from '../context/ToastContext'
 import Modal, { Field } from '../components/Modal'
 import {
-  Users,
   Search,
   Plus,
-  ChevronRight,
   Trash2,
-  FileText,
-  AlertCircle,
   Eye,
-  Filter,
 } from '../components/Icons'
 
 const initialForm = {
@@ -24,9 +19,51 @@ const initialForm = {
   gender: 'M',
   blood_type: '',
   address: '',
-  city: 'Casablanca',
+  city: 'Nador',
   medical_history: '',
   allergies: '',
+}
+
+/* M / F deviennent Garçon / Fille */
+function genderLabel(value) {
+  const v = String(value || '').toLowerCase()
+  if (['f', 'female', 'femme', 'fille'].includes(v)) return 'Fille'
+  if (['m', 'male', 'homme', 'garçon', 'garcon'].includes(v)) return 'Garçon'
+  return value || '—'
+}
+
+function isGirl(value) {
+  return genderLabel(value) === 'Fille'
+}
+
+/* « 2026-11-04T00:00:00.000000Z » devient « 2026-11-04 » (pour le champ date) */
+function dateOnly(value) {
+  return value ? String(value).slice(0, 10) : ''
+}
+
+/* « 2026-11-04T00:00:00.000000Z » devient « 04/11/2026 » */
+function formatDate(value) {
+  if (!value) return ''
+  const [y, m, d] = dateOnly(value).split('-')
+  return y && m && d ? `${d}/${m}/${y}` : String(value)
+}
+
+/* Âge lisible : « 3 ans », « 8 mois », « Nouveau-né » */
+function ageLabel(value) {
+  if (!value) return ''
+  const birth = new Date(dateOnly(value))
+  if (isNaN(birth)) return ''
+  const now = new Date()
+  let months =
+    (now.getFullYear() - birth.getFullYear()) * 12 +
+    now.getMonth() - birth.getMonth()
+  if (now.getDate() < birth.getDate()) months -= 1
+  if (months < 0) return ''
+  if (months < 1) return 'Nouveau-né'
+  if (months < 24) return `${months} mois`
+  const years = Math.floor(months / 12)
+  const rest = months % 12
+  return rest > 0 && years < 5 ? `${years} ans ${rest} mois` : `${years} ans`
 }
 
 export default function Patients() {
@@ -41,13 +78,17 @@ export default function Patients() {
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
 
+  // Suppression (fenêtre de confirmation dans la page)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+
   function loadPatients() {
     setLoading(true)
     api.get(`/patients?search=${encodeURIComponent(search)}`)
       .then((res) => {
         setPatients(res.data.data || res.data || [])
       })
-      .catch(() => addToast('Erreur lors du chargement des patients', 'error'))
+      .catch(() => addToast('Erreur lors du chargement des dossiers', 'error'))
       .finally(() => setLoading(false))
   }
 
@@ -72,11 +113,11 @@ export default function Patients() {
       last_name: patient.last_name || '',
       email: patient.email || '',
       phone: patient.phone || '',
-      birth_date: patient.birth_date || '',
+      birth_date: dateOnly(patient.birth_date),
       gender: patient.gender || 'M',
       blood_type: patient.blood_type || '',
       address: patient.address || '',
-      city: patient.city || 'Casablanca',
+      city: patient.city || 'Nador',
       medical_history: patient.medical_history || '',
       allergies: patient.allergies || '',
     })
@@ -91,10 +132,10 @@ export default function Patients() {
     try {
       if (editingPatient) {
         await api.put(`/patients/${editingPatient.id}`, form)
-        addToast('Dossier patient mis à jour avec succès', 'success')
+        addToast('Dossier mis à jour avec succès', 'success')
       } else {
         await api.post('/patients', form)
-        addToast('Nouveau patient ajouté avec succès', 'success')
+        addToast('Nouvel enfant ajouté avec succès', 'success')
       }
       setOpenModal(false)
       loadPatients()
@@ -105,20 +146,25 @@ export default function Patients() {
     }
   }
 
-  async function handleDelete(patient) {
-    if (
-      !window.confirm(
-        `Confirmez-vous la suppression du dossier de ${patient.first_name} ${patient.last_name} ?`
-      )
-    )
-      return
-
+  async function confirmDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
     try {
-      await api.delete(`/patients/${patient.id}`)
-      addToast('Patient supprimé.', 'info')
+      await api.delete(`/patients/${deleteTarget.id}`)
+      addToast('Dossier supprimé.', 'success')
+      setDeleteTarget(null)
       loadPatients()
-    } catch {
-      addToast('Erreur lors de la suppression.', 'error')
+    } catch (err) {
+      const status = err?.response?.status
+      const message = err?.response?.data?.message
+      addToast(
+        'Suppression impossible' +
+          (status ? ` (erreur ${status})` : '') +
+          (message ? ` : ${message}` : ''),
+        'error'
+      )
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -131,15 +177,13 @@ export default function Patients() {
     <div>
       <div className="card-header" style={{ marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
         <div>
-         
-          <h1 style={{ fontSize: '2.99rem', fontWeight: 800, color: '#f78282' , fontFamily:'Caveat, Segoe Script, cursive' }}>
-            Gestion des Patients
+          <h1 style={{ fontSize: '2.99rem', fontWeight: 800, color: '#f78282', fontFamily: 'Caveat, Segoe Script, cursive' }}>
+            Gestion des Enfants
           </h1>
-          
         </div>
 
         <button type="button" className="btn btn-primary" onClick={handleOpenCreate}>
-          <Plus size={18} /> Nouveau Patient
+          <Plus size={18} /> Nouvel enfant
         </button>
       </div>
 
@@ -198,10 +242,10 @@ export default function Patients() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Patient</th>
+                <th>Enfant</th>
                 <th>Sexe / Âge</th>
                 <th>Groupe</th>
-                <th>Téléphone de parent & E-mail de parent</th>
+                <th>Téléphone du parent & E-mail</th>
                 <th>Ville</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -216,23 +260,24 @@ export default function Patients() {
                     >
                       <div
                         style={{
-                          width: 38,
-                          height: 38,
-                          borderRadius: 10,
-                          background: patient.gender === 'F' ? '#fce7f3' : '#e0f2fe',
-                          color: patient.gender === 'F' ? '#db2777' : 'var(--primary)',
+                          width: 40,
+                          height: 40,
+                          borderRadius: '50%',
+                          background: isGirl(patient.gender) ? '#fff0ec' : '#e7f1ff',
+                          color: isGirl(patient.gender) ? '#ff806d' : '#1769c4',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontWeight: 700,
+                          fontWeight: 800,
                           fontSize: '0.85rem',
+                          textTransform: 'uppercase',
                         }}
                       >
-                        {patient.first_name[0]}
-                        {patient.last_name[0]}
+                        {patient.first_name?.[0]}
+                        {patient.last_name?.[0]}
                       </div>
                       <div>
-                        <strong style={{ color: '#0f172a', fontSize: '0.95rem' }}>
+                        <strong style={{ color: '#12427f', fontSize: '0.95rem' }}>
                           {patient.last_name?.toUpperCase()} {patient.first_name}
                         </strong>
                         {patient.allergies && (
@@ -245,11 +290,14 @@ export default function Patients() {
                   </td>
                   <td>
                     <span className="badge badge-secondary" style={{ fontSize: '0.78rem' }}>
-                      {patient.gender === 'F' ? 'Femme' : 'Homme'}
+                      {genderLabel(patient.gender)}
                     </span>
                     {patient.birth_date && (
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                        {patient.birth_date}
+                      <div
+                        style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 4, fontWeight: 600 }}
+                        title={`Né(e) le ${formatDate(patient.birth_date)}`}
+                      >
+                        {ageLabel(patient.birth_date)}
                       </div>
                     )}
                   </td>
@@ -266,7 +314,7 @@ export default function Patients() {
                       {patient.email || ''}
                     </div>
                   </td>
-                  <td>{patient.city || 'Casablanca'}</td>
+                  <td>{patient.city || 'Nador'}</td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'inline-flex', gap: 8 }}>
                       <Link
@@ -286,7 +334,7 @@ export default function Patients() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDelete(patient)}
+                        onClick={() => setDeleteTarget(patient)}
                         className="btn btn-danger btn-sm"
                         title="Supprimer"
                       >
@@ -300,7 +348,7 @@ export default function Patients() {
               {filteredPatients.length === 0 && !loading && (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    Aucun patient trouvé.
+                    Aucun enfant trouvé.
                   </td>
                 </tr>
               )}
@@ -312,7 +360,7 @@ export default function Patients() {
       {/* Modal: New / Edit Patient */}
       {openModal && (
         <Modal
-          title={editingPatient ? 'Modifier les informations du patient' : 'Créer un nouveau dossier patient'}
+          title={editingPatient ? 'Modifier les informations de l\'enfant' : 'Créer un nouveau dossier enfant'}
           onClose={() => setOpenModal(false)}
           maxWidth="700px"
           footer={
@@ -339,9 +387,9 @@ export default function Patients() {
             <div
               style={{
                 padding: '10px 14px',
-                background: '#fee2e2',
-                color: '#b91c1c',
-                borderRadius: 8,
+                background: '#fdecea',
+                color: '#b3261e',
+                borderRadius: 12,
                 marginBottom: 16,
                 fontSize: '0.88rem',
               }}
@@ -368,7 +416,7 @@ export default function Patients() {
                   type="text"
                   required
                   className="form-control"
-                  placeholder="Ex: Sara"
+                  placeholder="Ex: Lina"
                   value={form.first_name}
                   onChange={(e) => setForm({ ...form, first_name: e.target.value })}
                 />
@@ -376,14 +424,14 @@ export default function Patients() {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
-              <Field label="Genre">
+              <Field label="Sexe">
                 <select
                   className="form-control form-select"
                   value={form.gender}
                   onChange={(e) => setForm({ ...form, gender: e.target.value })}
                 >
-                  <option value="M">Masculin (M)</option>
-                  <option value="F">Féminin (F)</option>
+                  <option value="M">Garçon</option>
+                  <option value="F">Fille</option>
                 </select>
               </Field>
 
@@ -392,6 +440,7 @@ export default function Patients() {
                   type="date"
                   className="form-control"
                   value={form.birth_date}
+                  max={new Date().toISOString().slice(0, 10)}
                   onChange={(e) => setForm({ ...form, birth_date: e.target.value })}
                 />
               </Field>
@@ -416,7 +465,7 @@ export default function Patients() {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-              <Field label="Numéro de téléphone de parent">
+              <Field label="Numéro de téléphone du parent">
                 <input
                   type="tel"
                   className="form-control"
@@ -426,11 +475,11 @@ export default function Patients() {
                 />
               </Field>
 
-              <Field label="Adresse e-mail de parent">
+              <Field label="Adresse e-mail du parent">
                 <input
                   type="email"
                   className="form-control"
-                  placeholder="Ex: patient@domaine.ma"
+                  placeholder="Ex: parent@domaine.ma"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                 />
@@ -462,7 +511,7 @@ export default function Patients() {
               <input
                 type="text"
                 className="form-control"
-                placeholder="Ex: Pénicilline, Aspirine, Pollens..."
+                placeholder="Ex: Pénicilline, lait de vache, arachides..."
                 value={form.allergies}
                 onChange={(e) => setForm({ ...form, allergies: e.target.value })}
               />
@@ -472,12 +521,48 @@ export default function Patients() {
               <textarea
                 rows={2}
                 className="form-control"
-                placeholder="Ex: Diabète type 2, Appendicectomie en 2018..."
+                placeholder="Ex: Bronchiolite à 6 mois, naissance prématurée..."
                 value={form.medical_history}
                 onChange={(e) => setForm({ ...form, medical_history: e.target.value })}
               />
             </Field>
           </form>
+        </Modal>
+      )}
+
+      {/* Modal: confirmation de suppression */}
+      {deleteTarget && (
+        <Modal
+          title="Supprimer le dossier"
+          onClose={() => setDeleteTarget(null)}
+          maxWidth="460px"
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setDeleteTarget(null)}
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={deleting}
+                onClick={confirmDelete}
+              >
+                {deleting ? 'Suppression…' : 'Oui, supprimer'}
+              </button>
+            </>
+          }
+        >
+          <p style={{ lineHeight: 1.7, color: 'var(--text-muted)' }}>
+            Confirmez-vous la suppression du dossier de{' '}
+            <strong style={{ color: 'var(--text-main)' }}>
+              {deleteTarget.first_name} {deleteTarget.last_name}
+            </strong>{' '}
+            ? Cette action est définitive.
+          </p>
         </Modal>
       )}
     </div>

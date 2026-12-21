@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
+import React, { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 
 import {
   Heart,
@@ -25,6 +25,8 @@ import {
   FaTiktok,
   FaWhatsapp
 } from 'react-icons/fa6'
+
+import api, { validationMessage } from '../api/client'
 
 import './Home.css'
 
@@ -60,12 +62,6 @@ const MOTIFS = [
   'Autre motif'
 ]
 
-/* Créneaux proposés : remplace par ceux de ta page /rendez-vous */
-const SLOTS = [
-  '09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30',
-  '15:00', '15:30'
-]
-
 const EMPTY_FORM = {
   parent: '',
   phone: '',
@@ -83,26 +79,94 @@ const todayISO = () =>
     .slice(0, 10)
 
 /*
-  ENVOI DE LA DEMANDE
-  À brancher sur le même enregistrement que la page /rendez-vous.
-  Données reçues : { fullName, phone, email, reason, date, time, notes }
+  ENVOI DE LA DEMANDE -> même route que la page /rendez-vous
+  La demande apparaît dans « Demandes des parents » du tableau de bord.
 */
 async function sendAppointment(data) {
-  // TODO : remplacer par l'appel réel (fetch / service de la page /rendez-vous)
-  console.log('Demande de rendez-vous :', data)
-  throw new Error('NOT_CONFIGURED')
+  try {
+    // Le serveur attend le prénom et le nom séparément
+    const parts = data.fullName.trim().split(/\s+/)
+    const firstName = parts[0]
+    const lastName = parts.slice(1).join(' ')
+
+    await api.post('/public/appointment-requests', {
+      first_name: firstName,
+      last_name: lastName,
+      email: data.email,
+      phone: data.phone,
+      requested_date: data.date,
+      requested_time: data.time,
+      reason: data.reason,
+      notes: data.notes
+    })
+  } catch (err) {
+    const errors = err?.response?.data?.errors
+    if (errors) {
+      throw new Error(
+        'Champs refusés par le serveur : ' + Object.keys(errors).join(', ')
+      )
+    }
+    throw new Error(
+      validationMessage(err) ||
+        'Impossible d\'envoyer la demande. Merci de réessayer ou de contacter le cabinet.'
+    )
+  }
 }
+
 
 const MAPS_URL =
   'https://www.google.com/maps/search/?api=1&query=Rue+des+Forces+Arm%C3%A9es+Royales+Rue+12+Nador+Maroc'
 
 export default function Home() {
+  const navigate = useNavigate()
+
   // Lundi = 0 ... Dimanche = 6
   const todayIndex = (new Date().getDay() + 6) % 7
 
   const [form, setForm] = useState(EMPTY_FORM)
   const [status, setStatus] = useState('idle') // idle | sending | success | error
   const [feedback, setFeedback] = useState('')
+  const [slots, setSlots] = useState([])
+  const [loadingSlots, setLoadingSlots] = useState(false)
+
+  // Créneaux libres selon la date choisie
+  useEffect(() => {
+    if (!form.date) {
+      setSlots([])
+      return
+    }
+
+    let cancelled = false
+    setLoadingSlots(true)
+
+    api.get(`/public/slots?date=${form.date}`)
+      .then((res) => {
+        if (cancelled) return
+        const available = Array.isArray(res.data)
+          ? res.data.filter(
+              (s) => s && typeof s.time === 'string' && s.available === true
+            )
+          : []
+        setSlots(available)
+        setForm((f) => ({
+          ...f,
+          slot: available.some((s) => s.time === f.slot) ? f.slot : ''
+        }))
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSlots([])
+          setForm((f) => ({ ...f, slot: '' }))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSlots(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [form.date])
 
   const updateField = (e) => {
     const { name, value } = e.target
@@ -123,6 +187,12 @@ export default function Home() {
     ) {
       setStatus('error')
       setFeedback('Merci de remplir tous les champs marqués d\'une *.')
+      return
+    }
+
+    if (form.parent.trim().split(/\s+/).length < 2) {
+      setStatus('error')
+      setFeedback('Merci de saisir le prénom et le nom du parent.')
       return
     }
 
@@ -150,16 +220,24 @@ export default function Home() {
         notes
       })
 
+      const confirmation = {
+        name: form.parent.trim(),
+        phone: form.phone.trim(),
+        email: form.email.trim(),
+        child: form.child.trim(),
+        reason: form.motif,
+        date: form.date,
+        time: form.slot
+      }
+
       setStatus('success')
-      setFeedback('Votre demande a bien été envoyée. Le cabinet vous confirme l\'horaire rapidement.')
       setForm(EMPTY_FORM)
+
+      // Affiche la page des rendez-vous avec la confirmation
+      navigate('/rendez-vous', { state: { confirmation } })
     } catch (err) {
       setStatus('error')
-      setFeedback(
-        err.message === 'NOT_CONFIGURED'
-          ? 'L\'envoi des demandes n\'est pas encore configuré.'
-          : 'Une erreur est survenue. Merci de réessayer ou de contacter le cabinet.'
-      )
+      setFeedback(err.message || 'Une erreur est survenue. Merci de réessayer.')
     }
   }
 
@@ -209,9 +287,9 @@ export default function Home() {
         </nav>
 
         <Link to="/login" className="massilia-portal">
-  <UserRound size={18} />
-  Espace Médecin
-</Link>
+          <UserRound size={18} />
+          Espace Médecin
+        </Link>
       </header>
 
       {/* ================= HERO ================= */}
@@ -262,12 +340,9 @@ export default function Home() {
             </svg>
           </div>
 
-          
-
-         <a href="#rendez-vous"className="hero-button">
+          <a href="#rendez-vous" className="hero-button">
             <CalendarDays size={22} />
-           Prendre rendez-vous
-           
+            Prendre rendez-vous
           </a>
 
         </div>
@@ -417,7 +492,7 @@ export default function Home() {
                   name="parent"
                   value={form.parent}
                   onChange={updateField}
-                  placeholder="Nom du parent *"
+                  placeholder="Prénom et nom du parent *"
                   autoComplete="name"
                 />
               </label>
@@ -506,12 +581,21 @@ export default function Home() {
                   name="slot"
                   value={form.slot}
                   onChange={updateField}
+                  disabled={!form.date || loadingSlots || slots.length === 0}
                   className={form.slot ? '' : 'is-empty'}
                   aria-label="Créneau horaire disponible"
                 >
-                  <option value="">Créneau horaire disponible *</option>
-                  {SLOTS.map((t) => (
-                    <option key={t} value={t}>{t}</option>
+                  <option value="">
+                    {!form.date
+                      ? 'Choisissez d\'abord une date *'
+                      : loadingSlots
+                        ? 'Chargement des créneaux…'
+                        : slots.length === 0
+                          ? 'Aucun créneau libre ce jour'
+                          : 'Créneau horaire disponible *'}
+                  </option>
+                  {slots.map((s) => (
+                    <option key={s.time} value={s.time}>{s.time}</option>
                   ))}
                 </select>
                 <ChevronDown className="field-chevron" />
@@ -571,7 +655,6 @@ export default function Home() {
               </div>
             ))}
 
-            
           </div>
 
 
