@@ -4,7 +4,7 @@ Application web de gestion intégrale d'un cabinet médical de médecine génér
 
 - **Frontend :** React (Vite) — Design moderne, dynamique et épuré avec couleurs claires (Bleu médical, Cyan, Blanc, Ombres douces, Badges de statut, Icônes vectorielles).
 - **Backend :** Laravel 12 (API RESTful avec authentification Sanctum).
-- **Base de données :** MySQL (compatible phpMyAdmin / XAMPP).
+- **Base de données :** MySQL.
 
 ---
 
